@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -193,8 +195,16 @@ fun AccountEditScreen(
                     imeAction = ImeAction.Next
                 ),
                 trailingIcon = {
-                    IconButton(onClick = { showPasswordGenerator = true }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "生成密码")
+                    Row {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                            )
+                        }
+                        IconButton(onClick = { showPasswordGenerator = true }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "生成密码")
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
