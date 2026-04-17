@@ -115,6 +115,9 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
     fun deleteCategory(categoryId: String) {
         viewModelScope.launch {
             val migratedCount = repository.deleteCategory(categoryId)
+            if (_selectedCategoryId.value == categoryId) {
+                _selectedCategoryId.value = Category.DEFAULT_CATEGORY_ID
+            }
             if (migratedCount > 0) {
                 _categoryOperationResult.value = CategoryOperationResult.SuccessWithMigration(
                     "分类已删除，${migratedCount} 个账号已迁移至默认分类"
