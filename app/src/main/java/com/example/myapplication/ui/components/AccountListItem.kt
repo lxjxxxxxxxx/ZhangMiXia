@@ -28,16 +28,19 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.data.Account
+import com.example.myapplication.data.Category
 
 @Composable
 fun AccountListItem(
     account: Account,
+    categories: List<Category>,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val clipboardManager: ClipboardManager = LocalClipboardManager.current
+    val categoryName = categories.find { it.id == account.categoryId }?.name ?: "默认分类"
 
     Card(
         modifier = modifier
@@ -113,7 +116,7 @@ fun AccountListItem(
             }
 
             Text(
-                text = account.category.displayName,
+                text = categoryName,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.padding(top = 4.dp)

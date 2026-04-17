@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.data.Account
 import com.example.myapplication.data.AccountRepository
+import com.example.myapplication.data.Category
 import com.example.myapplication.data.PasswordGenerator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,16 +17,22 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
     private val _accounts = MutableStateFlow<List<Account>>(emptyList())
     val accounts: StateFlow<List<Account>> = _accounts.asStateFlow()
 
+    private val _categories = MutableStateFlow<List<Category>>(emptyList())
+    val categories: StateFlow<List<Category>> = _categories.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _selectedCategory = MutableStateFlow<Account.Category?>(null)
-    val selectedCategory: StateFlow<Account.Category?> = _selectedCategory.asStateFlow()
+    private val _selectedCategoryId = MutableStateFlow<String?>(null)
+    val selectedCategoryId: StateFlow<String?> = _selectedCategoryId.asStateFlow()
 
     val filteredAccounts: StateFlow<List<Account>> = MutableStateFlow(emptyList())
 
     private val _generatedPassword = MutableStateFlow("")
     val generatedPassword: StateFlow<String> = _generatedPassword.asStateFlow()
+
+    private val _categoryOperationResult = MutableStateFlow<CategoryOperationResult?>(null)
+    val categoryOperationResult: StateFlow<CategoryOperationResult?> = _categoryOperationResult.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -35,16 +42,21 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
             }
         }
         viewModelScope.launch {
+            repository.categories.collect { list ->
+                _categories.value = list
+            }
+        }
+        viewModelScope.launch {
             searchQuery.collect { updateFilteredAccounts() }
         }
         viewModelScope.launch {
-            selectedCategory.collect { updateFilteredAccounts() }
+            selectedCategoryId.collect { updateFilteredAccounts() }
         }
     }
 
     private fun updateFilteredAccounts() {
         val query = _searchQuery.value.lowercase()
-        val category = _selectedCategory.value
+        val categoryId = _selectedCategoryId.value
 
         val filtered = _accounts.value.filter { account ->
             val matchesQuery = query.isEmpty() ||
@@ -52,7 +64,7 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
                     account.username.lowercase().contains(query) ||
                     account.website.lowercase().contains(query)
 
-            val matchesCategory = category == null || account.category == category
+            val matchesCategory = categoryId == null || account.categoryId == categoryId
 
             matchesQuery && matchesCategory
         }
@@ -63,8 +75,8 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
         _searchQuery.value = query
     }
 
-    fun setCategory(category: Account.Category?) {
-        _selectedCategory.value = category
+    fun setCategory(categoryId: String?) {
+        _selectedCategoryId.value = categoryId
     }
 
     fun addAccount(account: Account) {
@@ -85,10 +97,52 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
         }
     }
 
+    fun addCategory(name: String) {
+        viewModelScope.launch {
+            val category = Category.create(name)
+            repository.addCategory(category)
+            _categoryOperationResult.value = CategoryOperationResult.Success("分类已创建")
+        }
+    }
+
+    fun updateCategory(category: Category) {
+        viewModelScope.launch {
+            repository.updateCategory(category)
+            _categoryOperationResult.value = CategoryOperationResult.Success("分类已更新")
+        }
+    }
+
+    fun deleteCategory(categoryId: String) {
+        viewModelScope.launch {
+            val migratedCount = repository.deleteCategory(categoryId)
+            if (migratedCount > 0) {
+                _categoryOperationResult.value = CategoryOperationResult.SuccessWithMigration(
+                    "分类已删除，${migratedCount} 个账号已迁移至默认分类"
+                )
+            } else {
+                _categoryOperationResult.value = CategoryOperationResult.Success("分类已删除")
+            }
+        }
+    }
+
+    fun clearCategoryOperationResult() {
+        _categoryOperationResult.value = null
+    }
+
+    fun getCategoryById(categoryId: String): Category? {
+        return _categories.value.find { it.id == categoryId }
+    }
+
     fun generatePassword(options: PasswordGenerator.Options = PasswordGenerator.Options()): String {
         val password = PasswordGenerator.generate(options)
         _generatedPassword.value = password
         return password
+    }
+
+    sealed class CategoryOperationResult {
+        abstract val message: String
+        data class Success(override val message: String) : CategoryOperationResult()
+        data class SuccessWithMigration(override val message: String) : CategoryOperationResult()
     }
 
     class Factory(private val repository: AccountRepository) : ViewModelProvider.Factory {

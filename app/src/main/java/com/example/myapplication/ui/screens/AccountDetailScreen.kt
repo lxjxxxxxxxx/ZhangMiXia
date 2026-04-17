@@ -38,6 +38,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.data.Account
+import com.example.myapplication.data.Category
 import com.example.myapplication.ui.components.PasswordStrengthIndicator
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -47,6 +48,7 @@ import java.util.Locale
 @Composable
 fun AccountDetailScreen(
     account: Account,
+    categoryName: String,
     onNavigateBack: () -> Unit,
     onEdit: () -> Unit
 ) {
@@ -94,7 +96,7 @@ fun AccountDetailScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = account.category.displayName,
+                        text = categoryName,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.secondary
                     )

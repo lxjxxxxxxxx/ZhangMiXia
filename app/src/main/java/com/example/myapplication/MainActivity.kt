@@ -16,6 +16,7 @@ import com.example.myapplication.data.AccountRepository
 import com.example.myapplication.ui.screens.AccountDetailScreen
 import com.example.myapplication.ui.screens.AccountEditScreen
 import com.example.myapplication.ui.screens.AccountListScreen
+import com.example.myapplication.ui.screens.CategoryManageScreen
 import com.example.myapplication.ui.theme.MyApplicationTheme
 import com.example.myapplication.viewmodel.PasswordManagerViewModel
 
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
                 val viewModel: PasswordManagerViewModel = viewModel(
                     factory = PasswordManagerViewModel.Factory(accountRepository)
                 )
+                val categories by viewModel.categories.collectAsState()
 
                 NavHost(
                     navController = navController,
@@ -46,6 +48,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onAccountDetail = { account ->
                                 navController.navigate("detail/${account.id}")
+                            },
+                            onManageCategories = {
+                                navController.navigate("categories")
                             }
                         )
                     }
@@ -53,10 +58,14 @@ class MainActivity : ComponentActivity() {
                     composable("edit") {
                         AccountEditScreen(
                             account = null,
+                            viewModel = viewModel,
                             onNavigateBack = { navController.popBackStack() },
                             onSave = { account ->
                                 viewModel.addAccount(account)
                                 navController.popBackStack()
+                            },
+                            onManageCategories = {
+                                navController.navigate("categories")
                             }
                         )
                     }
@@ -72,10 +81,14 @@ class MainActivity : ComponentActivity() {
                         if (account != null) {
                             AccountEditScreen(
                                 account = account,
+                                viewModel = viewModel,
                                 onNavigateBack = { navController.popBackStack() },
                                 onSave = { updatedAccount ->
                                     viewModel.updateAccount(updatedAccount)
                                     navController.popBackStack()
+                                },
+                                onManageCategories = {
+                                    navController.navigate("categories")
                                 }
                             )
                         }
@@ -90,12 +103,21 @@ class MainActivity : ComponentActivity() {
                         val account = accounts.find { it.id == accountId }
 
                         if (account != null) {
+                            val categoryName = categories.find { it.id == account.categoryId }?.name ?: "默认分类"
                             AccountDetailScreen(
                                 account = account,
+                                categoryName = categoryName,
                                 onNavigateBack = { navController.popBackStack() },
                                 onEdit = { navController.navigate("edit/${account.id}") }
                             )
                         }
+                    }
+
+                    composable("categories") {
+                        CategoryManageScreen(
+                            viewModel = viewModel,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
                     }
                 }
             }

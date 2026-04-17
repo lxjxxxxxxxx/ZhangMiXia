@@ -11,16 +11,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.data.Account
+import com.example.myapplication.data.Category
 
 @Composable
 fun CategoryFilter(
-    selectedCategory: Account.Category?,
-    onCategorySelected: (Account.Category?) -> Unit,
+    categories: List<Category>,
+    selectedCategoryId: String?,
+    onCategorySelected: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val categories = listOf(null) + Account.Category.entries
-
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
@@ -28,11 +27,18 @@ fun CategoryFilter(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        item {
+            FilterChip(
+                selected = selectedCategoryId == null,
+                onClick = { onCategorySelected(null) },
+                label = { Text("全部") }
+            )
+        }
         items(categories) { category ->
             FilterChip(
-                selected = selectedCategory == category,
-                onClick = { onCategorySelected(if (selectedCategory == category) null else category) },
-                label = { Text(category?.displayName ?: "全部") }
+                selected = selectedCategoryId == category.id,
+                onClick = { onCategorySelected(category.id) },
+                label = { Text(category.name) }
             )
         }
     }

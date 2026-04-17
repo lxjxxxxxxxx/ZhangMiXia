@@ -1,6 +1,7 @@
 package com.example.myapplication.ui.screens
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -27,10 +29,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -38,27 +42,34 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.data.Account
+import com.example.myapplication.data.Category
 import com.example.myapplication.ui.components.PasswordGeneratorDialog
 import com.example.myapplication.ui.components.PasswordStrengthIndicator
+import com.example.myapplication.viewmodel.PasswordManagerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountEditScreen(
     account: Account? = null,
+    viewModel: PasswordManagerViewModel,
     onNavigateBack: () -> Unit,
-    onSave: (Account) -> Unit
+    onSave: (Account) -> Unit,
+    onManageCategories: () -> Unit = {}
 ) {
     val isEditing = account != null
+    val categories by viewModel.categories.collectAsState()
 
     var title by remember { mutableStateOf(account?.title ?: "") }
     var username by remember { mutableStateOf(account?.username ?: "") }
     var password by remember { mutableStateOf(account?.password ?: "") }
     var website by remember { mutableStateOf(account?.website ?: "") }
     var notes by remember { mutableStateOf(account?.notes ?: "") }
-    var selectedCategory by remember { mutableStateOf(account?.category ?: Account.Category.OTHER) }
+    var selectedCategoryId by remember { mutableStateOf(account?.categoryId ?: Category.DEFAULT_CATEGORY_ID) }
     var showPasswordGenerator by remember { mutableStateOf(false) }
     var passwordVisible by remember { mutableStateOf(false) }
     var categoryExpanded by remember { mutableStateOf(false) }
+
+    val selectedCategory = categories.find { it.id == selectedCategoryId }
 
     Scaffold(
         topBar = {
@@ -67,6 +78,11 @@ fun AccountEditScreen(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onManageCategories) {
+                        Icon(Icons.Default.Settings, contentDescription = "管理分类")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -86,7 +102,7 @@ fun AccountEditScreen(
                             password = password,
                             website = website,
                             notes = notes,
-                            category = selectedCategory,
+                            categoryId = selectedCategoryId,
                             updatedAt = System.currentTimeMillis()
                         ) ?: Account(
                             title = title,
@@ -94,7 +110,7 @@ fun AccountEditScreen(
                             password = password,
                             website = website,
                             notes = notes,
-                            category = selectedCategory
+                            categoryId = selectedCategoryId
                         )
                         onSave(newAccount)
                     }
@@ -127,7 +143,7 @@ fun AccountEditScreen(
                 onExpandedChange = { categoryExpanded = it }
             ) {
                 OutlinedTextField(
-                    value = selectedCategory.displayName,
+                    value = selectedCategory?.name ?: "默认分类",
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("分类") },
@@ -140,11 +156,11 @@ fun AccountEditScreen(
                     expanded = categoryExpanded,
                     onDismissRequest = { categoryExpanded = false }
                 ) {
-                    Account.Category.entries.forEach { category ->
+                    categories.forEach { category ->
                         DropdownMenuItem(
-                            text = { Text(category.displayName) },
+                            text = { Text(category.name) },
                             onClick = {
-                                selectedCategory = category
+                                selectedCategoryId = category.id
                                 categoryExpanded = false
                             }
                         )

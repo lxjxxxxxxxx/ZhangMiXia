@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -44,11 +45,13 @@ fun AccountListScreen(
     viewModel: PasswordManagerViewModel,
     onAddAccount: () -> Unit,
     onEditAccount: (Account) -> Unit,
-    onAccountDetail: (Account) -> Unit
+    onAccountDetail: (Account) -> Unit,
+    onManageCategories: () -> Unit
 ) {
     val accounts by viewModel.filteredAccounts.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
-    val selectedCategory by viewModel.selectedCategory.collectAsState()
+    val selectedCategoryId by viewModel.selectedCategoryId.collectAsState()
+    val categories by viewModel.categories.collectAsState()
 
     var accountToDelete by remember { mutableStateOf<Account?>(null) }
 
@@ -56,6 +59,11 @@ fun AccountListScreen(
         topBar = {
             TopAppBar(
                 title = { Text("密码管理器") },
+                actions = {
+                    IconButton(onClick = onManageCategories) {
+                        Icon(Icons.Default.Settings, contentDescription = "管理分类")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.primary
@@ -84,7 +92,8 @@ fun AccountListScreen(
             )
 
             CategoryFilter(
-                selectedCategory = selectedCategory,
+                categories = categories,
+                selectedCategoryId = selectedCategoryId,
                 onCategorySelected = { viewModel.setCategory(it) }
             )
 
@@ -115,6 +124,7 @@ fun AccountListScreen(
                     items(accounts, key = { it.id }) { account ->
                         AccountListItem(
                             account = account,
+                            categories = categories,
                             onClick = { onAccountDetail(account) },
                             onEdit = { onEditAccount(account) },
                             onDelete = { accountToDelete = account }
@@ -129,7 +139,7 @@ fun AccountListScreen(
         AlertDialog(
             onDismissRequest = { accountToDelete = null },
             title = { Text("确认删除") },
-            text = { Text("确定要删除 \"${accountToDelete?.title}\" 吗？") },
+            text = { Text("确定要删除 ${accountToDelete?.title} 吗？") },
             confirmButton = {
                 TextButton(
                     onClick = {
