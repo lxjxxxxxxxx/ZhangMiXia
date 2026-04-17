@@ -8,132 +8,132 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "password_manager")
 
-class AccountRepository(private val context: Context) {
+class AccountRepository(context: Context) {
 
+    private val appContext = context.applicationContext
+    private val dbHelper = PasswordManagerDbHelper(appContext)
     private val gson = Gson()
+    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val accountsKey = stringPreferencesKey("accounts")
     private val categoriesKey = stringPreferencesKey("categories")
 
-    val accounts: Flow<List<Account>> = context.dataStore.data.map { preferences ->
-        val json = preferences[accountsKey] ?: "[]"
-        val type = object : TypeToken<List<Account>>() {}.type
-        gson.fromJson(json, type) ?: emptyList()
-    }
+    private val _accounts = MutableStateFlow<List<Account>>(emptyList())
+    val accounts: StateFlow<List<Account>> = _accounts.asStateFlow()
 
-    val categories: Flow<List<Category>> = context.dataStore.data.map { preferences ->
-        val json = preferences[categoriesKey] ?: "[]"
-        val type = object : TypeToken<List<Category>>() {}.type
-        val loadedCategories = gson.fromJson<List<Category>>(json, type) ?: emptyList()
-        // 确保默认分类存在
-        if (loadedCategories.none { it.isDefault }) {
-            listOf(Category.createDefault()) + loadedCategories
-        } else {
-            loadedCategories
+    private val _categories = MutableStateFlow<List<Category>>(emptyList())
+    val categories: StateFlow<List<Category>> = _categories.asStateFlow()
+
+    init {
+        repositoryScope.launch {
+            migrateFromDataStoreIfNeeded()
+            emitAll()
         }
     }
 
     suspend fun addAccount(account: Account) {
-        context.dataStore.edit { preferences ->
-            val currentList = getCurrentList(preferences)
-            val updatedList = currentList + account
-            preferences[accountsKey] = gson.toJson(updatedList)
+        withContext(Dispatchers.IO) {
+            dbHelper.insertAccount(account)
+            refreshAccounts()
         }
     }
 
     suspend fun updateAccount(account: Account) {
-        context.dataStore.edit { preferences ->
-            val currentList = getCurrentList(preferences)
-            val updatedList = currentList.map {
-                if (it.id == account.id) account.copy(updatedAt = System.currentTimeMillis()) else it
-            }
-            preferences[accountsKey] = gson.toJson(updatedList)
+        withContext(Dispatchers.IO) {
+            dbHelper.updateAccount(account.copy(updatedAt = System.currentTimeMillis()))
+            refreshAccounts()
         }
     }
 
     suspend fun deleteAccount(accountId: String) {
-        context.dataStore.edit { preferences ->
-            val currentList = getCurrentList(preferences)
-            val updatedList = currentList.filter { it.id != accountId }
-            preferences[accountsKey] = gson.toJson(updatedList)
+        withContext(Dispatchers.IO) {
+            dbHelper.deleteAccount(accountId)
+            refreshAccounts()
         }
     }
 
     suspend fun getAccountById(accountId: String): Account? {
-        return accounts.first().find { it.id == accountId }
+        return withContext(Dispatchers.IO) {
+            dbHelper.getAccountById(accountId)
+        }
     }
 
     suspend fun addCategory(category: Category) {
-        context.dataStore.edit { preferences ->
-            val currentList = getCurrentCategories(preferences)
-            if (currentList.none { it.name == category.name }) {
-                preferences[categoriesKey] = gson.toJson(currentList + category)
-            }
+        withContext(Dispatchers.IO) {
+            dbHelper.insertCategory(category)
+            refreshCategories()
         }
     }
 
     suspend fun updateCategory(category: Category) {
-        context.dataStore.edit { preferences ->
-            val currentList = getCurrentCategories(preferences)
-            val updatedList = currentList.map {
-                if (it.id == category.id) category else it
-            }
-            preferences[categoriesKey] = gson.toJson(updatedList)
+        withContext(Dispatchers.IO) {
+            dbHelper.updateCategory(category)
+            refreshCategories()
         }
     }
 
     suspend fun deleteCategory(categoryId: String): Int {
-        if (categoryId == Category.DEFAULT_CATEGORY_ID) {
-            return 0 // 不能删除默认分类
+        return withContext(Dispatchers.IO) {
+            val migratedCount = dbHelper.deleteCategoryAndMigrateAccounts(categoryId)
+            emitAll()
+            migratedCount
         }
-
-        var migratedCount = 0
-
-        context.dataStore.edit { preferences ->
-            val categories = getCurrentCategories(preferences)
-            val accounts = getCurrentList(preferences)
-
-            // 统计需要迁移的账号数量
-            val accountsToMigrate = accounts.filter { it.categoryId == categoryId }
-            migratedCount = accountsToMigrate.size
-
-            // 将账号迁移到默认分类
-            val updatedAccounts = accounts.map { account ->
-                if (account.categoryId == categoryId) {
-                    account.copy(categoryId = Category.DEFAULT_CATEGORY_ID, updatedAt = System.currentTimeMillis())
-                } else {
-                    account
-                }
-            }
-
-            // 删除分类
-            val updatedCategories = categories.filter { it.id != categoryId }
-
-            preferences[accountsKey] = gson.toJson(updatedAccounts)
-            preferences[categoriesKey] = gson.toJson(updatedCategories)
-        }
-
-        return migratedCount
     }
 
     suspend fun getCategoryById(categoryId: String): Category? {
-        return categories.first().find { it.id == categoryId }
+        return withContext(Dispatchers.IO) {
+            dbHelper.getCategoryById(categoryId)
+        }
     }
 
-    private fun getCurrentList(preferences: Preferences): List<Account> {
-        val json = preferences[accountsKey] ?: "[]"
-        val type = object : TypeToken<List<Account>>() {}.type
-        return gson.fromJson(json, type) ?: emptyList()
+    private suspend fun migrateFromDataStoreIfNeeded() {
+        if (!dbHelper.shouldMigrate()) return
+
+        val preferences = appContext.dataStore.data.first()
+        val accountsJson = preferences[accountsKey] ?: "[]"
+        val categoriesJson = preferences[categoriesKey] ?: "[]"
+
+        val accountType = object : TypeToken<List<Account>>() {}.type
+        val categoryType = object : TypeToken<List<Category>>() {}.type
+
+        val oldAccounts = gson.fromJson<List<Account>>(accountsJson, accountType).orEmpty()
+        val oldCategories = gson.fromJson<List<Category>>(categoriesJson, categoryType).orEmpty()
+
+        if (oldAccounts.isEmpty() && oldCategories.isEmpty()) return
+
+        dbHelper.replaceAll(
+            accounts = oldAccounts,
+            categories = oldCategories.ifEmpty { listOf(Category.createDefault()) }
+        )
+
+        appContext.dataStore.edit { mutablePreferences ->
+            mutablePreferences.remove(accountsKey)
+            mutablePreferences.remove(categoriesKey)
+        }
     }
 
-    private fun getCurrentCategories(preferences: Preferences): List<Category> {
-        val json = preferences[categoriesKey] ?: "[]"
-        val type = object : TypeToken<List<Category>>() {}.type
-        return gson.fromJson(json, type) ?: emptyList()
+    private suspend fun emitAll() {
+        refreshCategories()
+        refreshAccounts()
+    }
+
+    private fun refreshAccounts() {
+        _accounts.value = dbHelper.getAllAccounts()
+    }
+
+    private fun refreshCategories() {
+        _categories.value = dbHelper.getAllCategories()
     }
 }
