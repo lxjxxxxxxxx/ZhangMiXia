@@ -12,11 +12,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -27,7 +28,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -36,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -60,6 +62,7 @@ fun AccountEditScreen(
 ) {
     val isEditing = account != null
     val categories by viewModel.categories.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
 
     var title by remember { mutableStateOf(account?.title ?: "") }
     var username by remember { mutableStateOf(account?.username ?: "") }
@@ -72,6 +75,24 @@ fun AccountEditScreen(
     var categoryExpanded by remember { mutableStateOf(false) }
 
     val selectedCategory = categories.find { it.id == selectedCategoryId }
+    val usernameSuggestions = remember(username, accounts, account?.id) {
+        val query = username.trim()
+        if (query.isBlank()) {
+            emptyList()
+        } else {
+            accounts.asSequence()
+                .filter { it.id != account?.id }
+                .map { it.username.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .filter {
+                    it.startsWith(query, ignoreCase = true) &&
+                        !it.equals(query, ignoreCase = true)
+                }
+                .take(5)
+                .toList()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -100,7 +121,7 @@ fun AccountEditScreen(
                     if (canSave) {
                         val newAccount = account?.copy(
                             title = title,
-                            username = username,
+                            username = username.trim(),
                             password = password,
                             website = website,
                             notes = notes,
@@ -108,7 +129,7 @@ fun AccountEditScreen(
                             updatedAt = System.currentTimeMillis()
                         ) ?: Account(
                             title = title,
-                            username = username,
+                            username = username.trim(),
                             password = password,
                             website = website,
                             notes = notes,
@@ -116,7 +137,7 @@ fun AccountEditScreen(
                         )
                         onSave(newAccount)
                     }
-                },
+                }
             ) {
                 Icon(Icons.Default.Done, contentDescription = "保存")
             }
@@ -133,7 +154,7 @@ fun AccountEditScreen(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("标题 *") },
-                placeholder = { Text("例如: Gmail, 微信") },
+                placeholder = { Text("例如：Gmail、微信") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -154,7 +175,7 @@ fun AccountEditScreen(
                         .fillMaxWidth()
                         .menuAnchor()
                 )
-                ExposedDropdownMenu(
+                DropdownMenu(
                     expanded = categoryExpanded,
                     onDismissRequest = { categoryExpanded = false }
                 ) {
@@ -175,7 +196,8 @@ fun AccountEditScreen(
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it },
-                label = { Text("用户名/邮箱 *") },
+                label = { Text("账号 / 邮箱 / 手机号 *") },
+                placeholder = { Text("输入前几个字符即可复用常用账号") },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next
@@ -183,13 +205,45 @@ fun AccountEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (usernameSuggestions.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "常用账号",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp)
+                        )
+                        usernameSuggestions.forEach { suggestion ->
+                            TextButton(
+                                onClick = { username = suggestion },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = suggestion,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("密码 *") },
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                visualTransformation = if (passwordVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Next
