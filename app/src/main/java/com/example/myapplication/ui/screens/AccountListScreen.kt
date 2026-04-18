@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -46,7 +47,8 @@ fun AccountListScreen(
     onAddAccount: () -> Unit,
     onEditAccount: (Account) -> Unit,
     onAccountDetail: (Account) -> Unit,
-    onManageCategories: () -> Unit
+    onManageCategories: () -> Unit,
+    onManageBackup: () -> Unit
 ) {
     val accounts by viewModel.filteredAccounts.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -60,6 +62,9 @@ fun AccountListScreen(
             TopAppBar(
                 title = { Text("密码管理器") },
                 actions = {
+                    IconButton(onClick = onManageBackup) {
+                        Icon(Icons.Default.CloudUpload, contentDescription = "备份")
+                    }
                     IconButton(onClick = onManageCategories) {
                         Icon(Icons.Default.Settings, contentDescription = "管理分类")
                     }
@@ -84,7 +89,7 @@ fun AccountListScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { viewModel.setSearchQuery(it) },
-                placeholder = { Text("搜索账号...") },
+                placeholder = { Text("搜索账号") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -111,7 +116,7 @@ fun AccountListScreen(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            "点击右下角 + 按钮添加",
+                            "点击右下角按钮添加你的第一个账号",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -138,7 +143,7 @@ fun AccountListScreen(
     if (accountToDelete != null) {
         AlertDialog(
             onDismissRequest = { accountToDelete = null },
-            title = { Text("确认删除") },
+            title = { Text("删除账号") },
             text = { Text("确定要删除 ${accountToDelete?.title} 吗？") },
             confirmButton = {
                 TextButton(

@@ -16,6 +16,7 @@ import com.example.myapplication.data.AccountRepository
 import com.example.myapplication.ui.screens.AccountDetailScreen
 import com.example.myapplication.ui.screens.AccountEditScreen
 import com.example.myapplication.ui.screens.AccountListScreen
+import com.example.myapplication.ui.screens.BackupScreen
 import com.example.myapplication.ui.screens.CategoryManageScreen
 import com.example.myapplication.ui.theme.MyApplicationTheme
 import com.example.myapplication.viewmodel.PasswordManagerViewModel
@@ -51,6 +52,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onManageCategories = {
                                 navController.navigate("categories")
+                            },
+                            onManageBackup = {
+                                navController.navigate("backup")
                             }
                         )
                     }
@@ -115,6 +119,13 @@ class MainActivity : ComponentActivity() {
 
                     composable("categories") {
                         CategoryManageScreen(
+                            viewModel = viewModel,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable("backup") {
+                        BackupScreen(
                             viewModel = viewModel,
                             onNavigateBack = { navController.popBackStack() }
                         )

@@ -1,15 +1,22 @@
 package com.example.myapplication.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.data.Account
 import com.example.myapplication.data.AccountRepository
+import com.example.myapplication.data.BackupOperationResult
 import com.example.myapplication.data.Category
+import com.example.myapplication.data.DatabaseImportValidation
 import com.example.myapplication.data.PasswordGenerator
+import com.example.myapplication.data.RemoteBackupConfig
+import com.example.myapplication.data.RemoteDirectoryItem
+import com.example.myapplication.data.RemoteDirectoryResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class PasswordManagerViewModel(private val repository: AccountRepository) : ViewModel() {
@@ -26,13 +33,19 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
     private val _selectedCategoryId = MutableStateFlow<String?>(null)
     val selectedCategoryId: StateFlow<String?> = _selectedCategoryId.asStateFlow()
 
-    val filteredAccounts: StateFlow<List<Account>> = MutableStateFlow(emptyList())
+    private val _filteredAccounts = MutableStateFlow<List<Account>>(emptyList())
+    val filteredAccounts: StateFlow<List<Account>> = _filteredAccounts.asStateFlow()
 
     private val _generatedPassword = MutableStateFlow("")
     val generatedPassword: StateFlow<String> = _generatedPassword.asStateFlow()
 
     private val _categoryOperationResult = MutableStateFlow<CategoryOperationResult?>(null)
     val categoryOperationResult: StateFlow<CategoryOperationResult?> = _categoryOperationResult.asStateFlow()
+
+    val remoteBackupConfig: StateFlow<RemoteBackupConfig> = repository.remoteBackupConfig
+
+    private val _backupUiState = MutableStateFlow(BackupUiState())
+    val backupUiState: StateFlow<BackupUiState> = _backupUiState.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -44,13 +57,22 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
         viewModelScope.launch {
             repository.categories.collect { list ->
                 _categories.value = list
+                val selectedId = _selectedCategoryId.value
+                if (selectedId != null && list.none { it.id == selectedId }) {
+                    _selectedCategoryId.value = null
+                }
+                updateFilteredAccounts()
             }
         }
         viewModelScope.launch {
-            searchQuery.collect { updateFilteredAccounts() }
+            searchQuery.collect {
+                updateFilteredAccounts()
+            }
         }
         viewModelScope.launch {
-            selectedCategoryId.collect { updateFilteredAccounts() }
+            selectedCategoryId.collect {
+                updateFilteredAccounts()
+            }
         }
     }
 
@@ -58,17 +80,15 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
         val query = _searchQuery.value.lowercase()
         val categoryId = _selectedCategoryId.value
 
-        val filtered = _accounts.value.filter { account ->
+        _filteredAccounts.value = _accounts.value.filter { account ->
             val matchesQuery = query.isEmpty() ||
-                    account.title.lowercase().contains(query) ||
-                    account.username.lowercase().contains(query) ||
-                    account.website.lowercase().contains(query)
+                account.title.lowercase().contains(query) ||
+                account.username.lowercase().contains(query) ||
+                account.website.lowercase().contains(query)
 
             val matchesCategory = categoryId == null || account.categoryId == categoryId
-
             matchesQuery && matchesCategory
         }
-        (filteredAccounts as MutableStateFlow).value = filtered
     }
 
     fun setSearchQuery(query: String) {
@@ -99,8 +119,7 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
 
     fun addCategory(name: String) {
         viewModelScope.launch {
-            val category = Category.create(name)
-            repository.addCategory(category)
+            repository.addCategory(Category.create(name))
             _categoryOperationResult.value = CategoryOperationResult.Success("分类已创建")
         }
     }
@@ -118,12 +137,12 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
             if (_selectedCategoryId.value == categoryId) {
                 _selectedCategoryId.value = Category.DEFAULT_CATEGORY_ID
             }
-            if (migratedCount > 0) {
-                _categoryOperationResult.value = CategoryOperationResult.SuccessWithMigration(
-                    "分类已删除，${migratedCount} 个账号已迁移至默认分类"
+            _categoryOperationResult.value = if (migratedCount > 0) {
+                CategoryOperationResult.SuccessWithMigration(
+                    "分类已删除，$migratedCount 个账号已迁移到默认分类"
                 )
             } else {
-                _categoryOperationResult.value = CategoryOperationResult.Success("分类已删除")
+                CategoryOperationResult.Success("分类已删除")
             }
         }
     }
@@ -132,18 +151,218 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
         _categoryOperationResult.value = null
     }
 
-    fun getCategoryById(categoryId: String): Category? {
-        return _categories.value.find { it.id == categoryId }
-    }
-
     fun generatePassword(options: PasswordGenerator.Options = PasswordGenerator.Options()): String {
         val password = PasswordGenerator.generate(options)
         _generatedPassword.value = password
         return password
     }
 
+    fun exportDatabase(uri: Uri) {
+        runBackupAction { repository.exportDatabase(uri) }
+    }
+
+    fun prepareImport(uri: Uri) {
+        runBusySideEffect {
+            when (val result = repository.validateImportDatabase(uri)) {
+                is DatabaseImportValidation.Error -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        successMessage = null,
+                        errorMessage = result.message,
+                        pendingImport = null
+                    )
+                }
+
+                is DatabaseImportValidation.Success -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        successMessage = "导入文件校验通过",
+                        errorMessage = null,
+                        pendingImport = PendingImport(
+                            uriString = result.uriString,
+                            fileName = result.fileName,
+                            fileSizeBytes = result.fileSizeBytes,
+                            validationMessage = result.message
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun importDatabase(confirmationText: String) {
+        val pendingImport = _backupUiState.value.pendingImport
+        if (pendingImport == null) {
+            _backupUiState.value = _backupUiState.value.copy(
+                successMessage = null,
+                errorMessage = "请先选择并校验要导入的数据库文件"
+            )
+            return
+        }
+
+        runBackupAction(clearImportOnSuccess = true) {
+            repository.importDatabase(Uri.parse(pendingImport.uriString), confirmationText)
+        }
+    }
+
+    fun clearPendingImport() {
+        _backupUiState.value = _backupUiState.value.copy(pendingImport = null)
+    }
+
+    fun updateRemoteBackupConfig(config: RemoteBackupConfig) {
+        viewModelScope.launch {
+            repository.updateRemoteBackupConfig(config)
+            _backupUiState.value = _backupUiState.value.copy(
+                successMessage = "WebDAV 配置已保存",
+                errorMessage = null
+            )
+        }
+    }
+
+    fun loadRemoteDirectories(path: String, config: RemoteBackupConfig) {
+        runBusySideEffect {
+            _backupUiState.value = _backupUiState.value.copy(
+                remoteDirectoryPath = normalizePath(path),
+                remoteDirectoryError = null
+            )
+
+            when (val result = repository.fetchWebDavDirectories(path, config)) {
+                is RemoteDirectoryResult.Error -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        remoteDirectories = emptyList(),
+                        remoteDirectoryPath = normalizePath(path),
+                        remoteDirectoryError = result.message
+                    )
+                }
+
+                is RemoteDirectoryResult.Success -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        remoteDirectories = result.directories,
+                        remoteDirectoryPath = normalizePath(result.currentPath),
+                        remoteDirectoryError = null
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectRemoteDirectory(path: String) {
+        _backupUiState.value = _backupUiState.value.copy(
+            remoteDirectoryPath = normalizePath(path),
+            remoteDirectoryError = null
+        )
+    }
+
+    fun clearRemoteDirectoryBrowser() {
+        _backupUiState.value = _backupUiState.value.copy(
+            remoteDirectoryPath = "",
+            remoteDirectories = emptyList(),
+            remoteDirectoryError = null
+        )
+    }
+
+    fun saveAndUploadRemoteBackup(config: RemoteBackupConfig) {
+        viewModelScope.launch {
+            _backupUiState.value = _backupUiState.value.copy(
+                isBusy = true,
+                successMessage = null,
+                errorMessage = null
+            )
+
+            repository.updateRemoteBackupConfig(config)
+            when (val result = repository.uploadDatabaseBackup(config)) {
+                is BackupOperationResult.Success -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        isBusy = false,
+                        successMessage = result.message,
+                        errorMessage = null
+                    )
+                }
+
+                is BackupOperationResult.Error -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        isBusy = false,
+                        successMessage = null,
+                        errorMessage = result.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearBackupMessages() {
+        _backupUiState.value = _backupUiState.value.copy(
+            successMessage = null,
+            errorMessage = null
+        )
+    }
+
+    private fun runBackupAction(
+        clearImportOnSuccess: Boolean = false,
+        block: suspend () -> BackupOperationResult
+    ) {
+        viewModelScope.launch {
+            _backupUiState.value = _backupUiState.value.copy(
+                isBusy = true,
+                successMessage = null,
+                errorMessage = null
+            )
+
+            when (val result = block()) {
+                is BackupOperationResult.Success -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        isBusy = false,
+                        successMessage = result.message,
+                        errorMessage = null,
+                        pendingImport = if (clearImportOnSuccess) null else _backupUiState.value.pendingImport
+                    )
+                }
+
+                is BackupOperationResult.Error -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        isBusy = false,
+                        successMessage = null,
+                        errorMessage = result.message
+                    )
+                }
+            }
+        }
+    }
+
+    private fun runBusySideEffect(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            _backupUiState.value = _backupUiState.value.copy(
+                isBusy = true,
+                successMessage = null,
+                errorMessage = null
+            )
+            block()
+            _backupUiState.value = _backupUiState.value.copy(isBusy = false)
+        }
+    }
+
+    private fun normalizePath(path: String): String {
+        return path.trim().trim('/').replace("\\", "/")
+    }
+
+    data class PendingImport(
+        val uriString: String,
+        val fileName: String,
+        val fileSizeBytes: Long,
+        val validationMessage: String
+    )
+
+    data class BackupUiState(
+        val isBusy: Boolean = false,
+        val successMessage: String? = null,
+        val errorMessage: String? = null,
+        val pendingImport: PendingImport? = null,
+        val remoteDirectoryPath: String = "",
+        val remoteDirectories: List<RemoteDirectoryItem> = emptyList(),
+        val remoteDirectoryError: String? = null
+    )
+
     sealed class CategoryOperationResult {
         abstract val message: String
+
         data class Success(override val message: String) : CategoryOperationResult()
         data class SuccessWithMigration(override val message: String) : CategoryOperationResult()
     }

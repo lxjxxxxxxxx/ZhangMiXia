@@ -40,45 +40,30 @@ class PasswordManagerDbHelper(context: Context) : SQLiteOpenHelper(
             """.trimIndent()
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_REMOTE_BACKUP_CONFIG (
+                $COLUMN_REMOTE_CONFIG_ID INTEGER PRIMARY KEY,
+                $COLUMN_REMOTE_HOST TEXT NOT NULL,
+                $COLUMN_REMOTE_PORT TEXT NOT NULL,
+                $COLUMN_REMOTE_USERNAME TEXT NOT NULL,
+                $COLUMN_REMOTE_PASSWORD TEXT NOT NULL,
+                $COLUMN_REMOTE_DIRECTORY TEXT NOT NULL,
+                $COLUMN_REMOTE_FILE_NAME TEXT NOT NULL,
+                $COLUMN_REMOTE_WEBDAV_USE_HTTPS INTEGER NOT NULL DEFAULT 1
+            )
+            """.trimIndent()
+        )
+
         insertDefaultCategory(db)
+        insertDefaultRemoteBackupConfig(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         db.execSQL("DROP TABLE IF EXISTS $TABLE_ACCOUNTS")
         db.execSQL("DROP TABLE IF EXISTS $TABLE_CATEGORIES")
+        db.execSQL("DROP TABLE IF EXISTS $TABLE_REMOTE_BACKUP_CONFIG")
         onCreate(db)
-    }
-
-    fun shouldMigrate(): Boolean {
-        val db = readableDatabase
-        val accountCount = countRows(db, TABLE_ACCOUNTS)
-        val categoryCount = countRows(db, TABLE_CATEGORIES)
-        return accountCount == 0 && categoryCount <= 1
-    }
-
-    fun replaceAll(accounts: List<Account>, categories: List<Category>) {
-        writableDatabase.beginTransaction()
-        try {
-            writableDatabase.delete(TABLE_ACCOUNTS, null, null)
-            writableDatabase.delete(TABLE_CATEGORIES, null, null)
-
-            val normalizedCategories = categories
-                .filter { it.id.isNotBlank() && it.name.isNotBlank() }
-                .let { list ->
-                    if (list.any { it.id == Category.DEFAULT_CATEGORY_ID }) {
-                        list
-                    } else {
-                        listOf(Category.createDefault()) + list
-                    }
-                }
-
-            normalizedCategories.forEach { insertCategory(it, writableDatabase) }
-            accounts.forEach { insertAccount(it, writableDatabase) }
-
-            writableDatabase.setTransactionSuccessful()
-        } finally {
-            writableDatabase.endTransaction()
-        }
     }
 
     fun getAllAccounts(): List<Account> {
@@ -178,6 +163,43 @@ class PasswordManagerDbHelper(context: Context) : SQLiteOpenHelper(
         insertCategory(category, writableDatabase)
     }
 
+    fun getRemoteBackupConfig(): RemoteBackupConfig {
+        val cursor = readableDatabase.query(
+            TABLE_REMOTE_BACKUP_CONFIG,
+            null,
+            "$COLUMN_REMOTE_CONFIG_ID = ?",
+            arrayOf(REMOTE_CONFIG_SINGLETON_ID.toString()),
+            null,
+            null,
+            null
+        )
+
+        return cursor.use {
+            if (it.moveToFirst()) {
+                RemoteBackupConfig(
+                    host = it.getString(it.getColumnIndexOrThrow(COLUMN_REMOTE_HOST)),
+                    port = it.getString(it.getColumnIndexOrThrow(COLUMN_REMOTE_PORT)),
+                    username = it.getString(it.getColumnIndexOrThrow(COLUMN_REMOTE_USERNAME)),
+                    password = it.getString(it.getColumnIndexOrThrow(COLUMN_REMOTE_PASSWORD)),
+                    remoteDirectory = it.getString(it.getColumnIndexOrThrow(COLUMN_REMOTE_DIRECTORY)),
+                    fileName = it.getString(it.getColumnIndexOrThrow(COLUMN_REMOTE_FILE_NAME)),
+                    webDavUseHttps = it.getInt(it.getColumnIndexOrThrow(COLUMN_REMOTE_WEBDAV_USE_HTTPS)) == 1
+                )
+            } else {
+                RemoteBackupConfig()
+            }
+        }
+    }
+
+    fun updateRemoteBackupConfig(config: RemoteBackupConfig) {
+        writableDatabase.insertWithOnConflict(
+            TABLE_REMOTE_BACKUP_CONFIG,
+            null,
+            config.toContentValues(),
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
     fun updateCategory(category: Category) {
         writableDatabase.update(
             TABLE_CATEGORIES,
@@ -248,6 +270,15 @@ class PasswordManagerDbHelper(context: Context) : SQLiteOpenHelper(
         insertCategory(Category.createDefault(), db)
     }
 
+    private fun insertDefaultRemoteBackupConfig(db: SQLiteDatabase) {
+        db.insertWithOnConflict(
+            TABLE_REMOTE_BACKUP_CONFIG,
+            null,
+            RemoteBackupConfig().toContentValues(),
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
     private fun countRows(
         db: SQLiteDatabase,
         table: String,
@@ -304,12 +335,26 @@ class PasswordManagerDbHelper(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    private companion object {
+    private fun RemoteBackupConfig.toContentValues(): ContentValues {
+        return ContentValues().apply {
+            put(COLUMN_REMOTE_CONFIG_ID, REMOTE_CONFIG_SINGLETON_ID)
+            put(COLUMN_REMOTE_HOST, host)
+            put(COLUMN_REMOTE_PORT, port)
+            put(COLUMN_REMOTE_USERNAME, username)
+            put(COLUMN_REMOTE_PASSWORD, password)
+            put(COLUMN_REMOTE_DIRECTORY, remoteDirectory)
+            put(COLUMN_REMOTE_FILE_NAME, fileName)
+            put(COLUMN_REMOTE_WEBDAV_USE_HTTPS, if (webDavUseHttps) 1 else 0)
+        }
+    }
+
+    companion object {
         const val DATABASE_NAME = "password_manager.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
 
         const val TABLE_ACCOUNTS = "accounts"
         const val TABLE_CATEGORIES = "categories"
+        const val TABLE_REMOTE_BACKUP_CONFIG = "remote_backup_config"
 
         const val COLUMN_ACCOUNT_ID = "id"
         const val COLUMN_ACCOUNT_TITLE = "title"
@@ -324,5 +369,16 @@ class PasswordManagerDbHelper(context: Context) : SQLiteOpenHelper(
         const val COLUMN_CATEGORY_ID = "id"
         const val COLUMN_CATEGORY_NAME = "name"
         const val COLUMN_CATEGORY_IS_DEFAULT = "is_default"
+
+        const val COLUMN_REMOTE_CONFIG_ID = "id"
+        const val COLUMN_REMOTE_HOST = "host"
+        const val COLUMN_REMOTE_PORT = "port"
+        const val COLUMN_REMOTE_USERNAME = "username"
+        const val COLUMN_REMOTE_PASSWORD = "password"
+        const val COLUMN_REMOTE_DIRECTORY = "remote_directory"
+        const val COLUMN_REMOTE_FILE_NAME = "file_name"
+        const val COLUMN_REMOTE_WEBDAV_USE_HTTPS = "webdav_use_https"
+
+        private const val REMOTE_CONFIG_SINGLETON_ID = 1
     }
 }
