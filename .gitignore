@@ -1,5 +1,8 @@
 *.iml
 .gradle
+.gradle-user
+.gradle-user-home
+.idea
 /local.properties
 /.idea/caches
 /.idea/libraries
