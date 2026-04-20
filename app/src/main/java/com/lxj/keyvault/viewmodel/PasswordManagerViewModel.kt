@@ -80,7 +80,8 @@ class PasswordManagerViewModel(private val repository: AccountRepository) : View
             val matchesQuery = query.isEmpty() ||
                 account.title.lowercase().contains(query) ||
                 account.username.lowercase().contains(query) ||
-                account.website.lowercase().contains(query)
+                account.website.lowercase().contains(query) ||
+                account.notes.lowercase().contains(query)
 
             val matchesCategory = categoryId == null || account.categoryId == categoryId
             matchesQuery && matchesCategory
